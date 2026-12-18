@@ -1,11 +1,14 @@
 # FramedBlocks LOD Compat
 
-Makes [Distant Horizons](https://modrinth.com/mod/distanthorizons) draw FramedBlocks blocks, and blocks from
-FramedBlocks addons such as the SpaceNerds addon, in the camo they wear instead of the bare wooden frame.
+Makes [Distant Horizons](https://modrinth.com/mod/distanthorizons) draw FramedBlocks blocks in the camo they wear
+instead of the bare wooden frame.
 
-- Minecraft 1.20.1, Forge 47.4+
-- FramedBlocks 9.4.x
-- Distant Horizons 3.3.x (uses `DhApiChunkProcessingEvent`, which exists since DH 2.3.5)
+This branch targets the [Valhelsia 5](https://www.curseforge.com/minecraft/modpacks/valhelsia-5) modpack (version
+5.3.0) with Distant Horizons added on top, so players keep the pack's own client versions:
+
+- Minecraft 1.19.2, Forge 43.3+ (Valhelsia 5.3.0 ships 43.3.8)
+- FramedBlocks 6.8.x (Valhelsia 5.3.0 ships 6.8.6)
+- Distant Horizons 3.3+ for 1.19.2, built against 3.4.1 (uses `DhApiChunkProcessingEvent`, which exists since DH 2.3.5)
 
 ## How it works
 
@@ -20,28 +23,6 @@ Block entities can only be read on the game thread. The first framed block DH me
 snapshot of every framed camo in that chunk, taken on the game thread. The rest of the chunk is answered from that
 snapshot, which is also kept as a fallback for when DH processes a chunk that is unloading.
 
-## Lattice towers
-
-DH draws every block as a full cube, so a lattice tower from the SpaceNerds addon would turn into a solid column.
-The client makes the tower's terrain cubes fully transparent and draws each tower with DH's custom box API instead:
-
-- four corner posts, in the post camo's colour
-- a beam on each side at the bottom of every bay, in the brace camo's colour
-- the X braces as staircases of small boxes, since DH boxes can't be rotated
-
-Sizes follow the tower's real geometry, so 2×2 and 3×3 towers get thicker posts. Within the vanilla render distance
-the frames are switched off, because the real blocks are drawn there.
-
-**On macOS** DH doesn't draw custom boxes at all (it disables its "generic rendering" there, clouds and beacon beams
-included). There each tower block is stored in DH's terrain as the stained glass closest in colour to its camo (the
-post camo on corner columns, the brace camo elsewhere), which DH draws see-through. This is decided while DH
-processes a chunk, the only DH hook that gets real block positions. This needs DH's `transparency` option on
-`COMPLETE` (the default).
-
-Far-away chunks aren't loaded, so the client remembers every tower block it has seen, with its camo colours. That
-list is updated when a chunk loads or unloads and saved in `<game dir>/fblodcompat/<world or server>/<dimension>/`.
-A tower you've never been near only gets its camo colours after you have seen it once.
-
 ## Slabs and panels
 
 DH's terrain only knows whole blocks, so slabs and panels would be full cubes. Where DH can draw extra objects
@@ -49,13 +30,17 @@ DH's terrain only knows whole blocks, so slabs and panels would be full cubes. W
 in every orientation) as boxes in their colour (a framed block's camo):
 
 - vanilla half slabs
-- every framed block (FramedBlocks and addons) whose shape isn't a full cube: slabs and panels with all their
-  variants (centered, checkered, divided, sliced, edge, corner), slopes (as FramedBlocks' stepped shape), boards,
-  stairs and so on. Double variants are full cubes and keep being drawn by DH as their camo.
+- every framed block whose shape isn't a full cube: slabs and panels with all their variants (centered, divided,
+  edge, corner), slopes (as FramedBlocks' stepped shape), boards, stairs and so on
+- full framed blocks made of two differently shaped parts (double slabs and panels, divided slabs, panels and
+  stairs, double stairs): each part in its own camo's colour
 
-Boxes that continue along x with the same shape and colour are merged per row. Like the towers, they are remembered
-per chunk and saved next to the tower list, and switched off where the real blocks are drawn. On macOS DH can't draw
-extra objects, so these blocks stay as DH draws them there (full blocks).
+Boxes that continue along x with the same shape and colour are merged per row. They are remembered per chunk and
+saved in `<game dir>/fblodcompat/<world or server>/<dimension>/`, so far-away chunks that aren't loaded keep them.
+Within the vanilla render distance they're switched off, because the real blocks are drawn there.
+
+**On macOS** DH doesn't draw custom boxes at all (it disables its "generic rendering" there, clouds and beacon beams
+included), so these blocks stay as DH draws them there (full blocks, in their camo).
 
 ## Limits
 
@@ -66,12 +51,21 @@ extra objects, so these blocks stay as DH draws them there (full blocks).
 
 ## Building
 
-```bash
-JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.20-tem ./gradlew build
+Needs JDK 17 for the mod itself. ModDevGradle runs its own Minecraft setup tool on Java 21: if no JDK 21 is
+installed, Gradle downloads one on the first build (through the foojay toolchain resolver).
+
+```powershell
+./gradlew.bat build
 ```
 
-The jar ends up in `build/libs/`. There's no dev run: DH, like much of the modpack, doesn't run in the dev
-environment. Test it in the CurseForge test profile.
+The jar ends up in `build/libs/` (`fb-lod-compat-1.19.2-<version>.jar`). There's no dev run: DH, like much of the
+modpack, doesn't run in the dev environment. Test it in a copy of the modpack instance.
+
+## Credits
+
+The original mod is by [jmaasy](https://github.com/Jmaasy), written for Minecraft 1.20.1 with the SpaceNerds
+FramedBlocks addon: [Jmaasy/spacenerds-frameblocks-lod-compatibility](https://github.com/Jmaasy/spacenerds-frameblocks-lod-compatibility).
+This fork ports it to 1.19.2 for Valhelsia 5 and drops the SpaceNerds and JourneyMap parts.
 
 ## License
 

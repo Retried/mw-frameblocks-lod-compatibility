@@ -10,12 +10,10 @@ logoFile="logo.png"
 logoBlur=false
 authors="${mod_authors}"
 description='''
-Makes Distant Horizons draw FramedBlocks blocks (and the SpaceNerds addon) the way they look up close, instead of as bare wooden cubes:
-- Framed blocks show the camo they wear, every part in its own colour (double blocks, insets, portholes, wheels)
+Makes Distant Horizons draw FramedBlocks blocks the way they look up close, instead of as bare wooden cubes:
+- Framed blocks show the camo they wear, every part in its own colour (double slabs and panels, divided blocks)
 - Slabs, panels and other partial blocks keep their real shape instead of turning into full blocks
-- Lattice towers keep their posts and braces in the distance, with no fade-out or pop-in at the edge of your render distance
 - Glass camos stay see-through
-- JourneyMap shows framed blocks in their camo colour, using the top face (grass stays green)
 Works on your client alone: servers and other players don't need it.
 '''
 # Adds no blocks or items: clients and servers don't need to match
@@ -48,10 +46,3 @@ displayTest="IGNORE_ALL_VERSION"
     versionRange="${distanthorizons_version_range}"
     ordering="AFTER"
     side="BOTH"
-
-[[dependencies.${mod_id}]]
-    modId="journeymap"
-    mandatory=false
-    versionRange="[1.20.1-5.10,)"
-    ordering="AFTER"
-    side="CLIENT"

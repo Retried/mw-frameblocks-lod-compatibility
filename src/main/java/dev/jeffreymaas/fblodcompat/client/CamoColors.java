@@ -118,8 +118,8 @@ public final class CamoColors
     /** How opaque a sprite is on average over all its pixels (0..255), clamped to see-through or fully opaque */
     private static int opacity(TextureAtlasSprite sprite)
     {
-        int width = sprite.contents().width();
-        int height = sprite.contents().height();
+        int width = sprite.getWidth();
+        int height = sprite.getHeight();
         long sum = 0;
         for (int x = 0; x < width; x++)
         {
@@ -136,8 +136,8 @@ public final class CamoColors
     @Nullable
     private static Integer average(TextureAtlasSprite sprite)
     {
-        int width = sprite.contents().width();
-        int height = sprite.contents().height();
+        int width = sprite.getWidth();
+        int height = sprite.getHeight();
         long r = 0, g = 0, b = 0, count = 0;
         for (int x = 0; x < width; x++)
         {

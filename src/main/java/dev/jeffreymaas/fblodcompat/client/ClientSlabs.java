@@ -8,26 +8,26 @@ import com.seibel.distanthorizons.api.interfaces.world.IDhApiLevelWrapper;
 import com.seibel.distanthorizons.api.interfaces.world.IDhApiWorldProxy;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeGenericRenderCleanupEvent;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiLevelUnloadEvent;
-import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
+import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
 import dev.jeffreymaas.fblodcompat.FBLodCompat;
-import dev.jeffreymaas.fblodcompat.TowerLod;
+import dev.jeffreymaas.fblodcompat.SlabLod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
-import org.lwjgl.opengl.GL11;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.loading.FMLPaths;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL11;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -37,62 +37,56 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
- * Draws lattice towers in the DH far terrain as real steel frames (DH box groups), instead of the solid columns
- * DH's terrain would make of them. Towers are remembered per level (see {@link TowerStore}), so they show up even
- * when their chunks aren't loaded. Within the vanilla render distance the frames are switched off: there the real
- * tower blocks are drawn. On macOS DH can't draw extra objects, so there the towers stay in DH's own terrain
- * (see {@link TowerLod}). Slabs and panels get the same treatment: boxes of their real shape far away (see {@link SlabStore}),
- * where DH can draw them. Game thread only, except the DH events which hop over to it.
+ * Draws slabs, panels and the other partial blocks (see {@link SlabLod}) in the DH far terrain as boxes of their
+ * real shape (DH box groups), instead of the full cubes DH's terrain would make of them. They are remembered per
+ * level (see {@link SlabStore}), so they show up even when their chunks aren't loaded. Within the vanilla render
+ * distance the boxes are switched off: there the real blocks are drawn. On macOS DH can't draw extra objects, so
+ * there nothing is registered and these blocks stay as DH draws them. Game thread only, except the DH events which
+ * hop over to it.
  */
-public final class ClientTowers
+public final class ClientSlabs
 {
     private static final int SAVE_INTERVAL_TICKS = 1200;
     private static final int ATTACH_INTERVAL_TICKS = 20;
 
-    private static final boolean GENERIC_RENDERING = TowerLod.GENERIC_RENDERING;
-
-    /** One loaded client level: its towers, and once DH knows the level, its box groups */
-    private static final class LevelTowers
+    /** One loaded client level: its slabs, and once DH knows the level, their box groups */
+    private static final class LevelSlabs
     {
-        final String dimension;
-        final TowerStore store = new TowerStore();
         /** Loaded chunks, and whether each is past the handoff (see {@link #isFar}) */
         final Map<Long, Boolean> loadedChunks = new HashMap<>();
-        final Map<TowerStore.Footprint, IDhApiRenderableBoxGroup> groups = new HashMap<>();
-        final SlabStore slabs = new SlabStore();
-        /** Per chunk: its opaque slab boxes and its see-through ones (glass), as separate groups */
-        final Map<Long, List<IDhApiRenderableBoxGroup>> slabGroups = new HashMap<>();
+        final SlabStore store = new SlabStore();
+        /** Per chunk: its opaque boxes and its see-through ones (glass), as separate groups */
+        final Map<Long, List<IDhApiRenderableBoxGroup>> groups = new HashMap<>();
         @Nullable IDhApiLevelWrapper dhLevel;
         @Nullable final File saveFolder;
 
-        LevelTowers(ClientLevel level)
+        LevelSlabs(ClientLevel level)
         {
-            dimension = level.dimension().location().toString();
-            saveFolder = saveFolder(dimension);
+            saveFolder = saveFolder(level.dimension().location().toString());
             store.load(saveFolder);
-            if (GENERIC_RENDERING)
-            {
-                slabs.load(saveFolder);
-            }
         }
     }
 
     /** Opaque boxes write depth, whatever a see-through group drawn before them left behind */
-    private static final java.util.function.Consumer<DhApiRenderParam> DEPTH_WRITES_ON = param -> GL11.glDepthMask(true);
+    private static final Consumer<DhApiRenderParam> DEPTH_WRITES_ON = param -> GL11.glDepthMask(true);
 
-    private static final Map<ClientLevel, LevelTowers> LEVELS = new ConcurrentHashMap<>();
+    private static final Map<ClientLevel, LevelSlabs> LEVELS = new ConcurrentHashMap<>();
     private static int ticks = 0;
     /** DH's current fade start distance, refreshed every tick (see {@link DhFade}) */
     private static double fadeStart = Double.MAX_VALUE;
 
     public static void register()
     {
-        MinecraftForge.EVENT_BUS.register(ClientTowers.class);
-        FBLodCompat.LOGGER.info("Far lattice towers and half slabs: {}", GENERIC_RENDERING
-                ? "drawn as steel frames"
-                : "drawn in DH's terrain as stained glass (DH can't draw extra objects on macOS)");
+        if (!SlabLod.GENERIC_RENDERING)
+        {
+            FBLodCompat.LOGGER.info("Far slabs and panels: left to DH's terrain as full blocks (DH can't draw extra objects on macOS)");
+            return;
+        }
+        MinecraftForge.EVENT_BUS.register(ClientSlabs.class);
+        FBLodCompat.LOGGER.info("Far slabs and panels: drawn as boxes of their real shape");
         DhApi.events.bind(DhApiBeforeGenericRenderCleanupEvent.class, new DhApiBeforeGenericRenderCleanupEvent()
         {
             @Override
@@ -147,9 +141,9 @@ public final class ClientTowers
         return match;
     }
 
-    private static LevelTowers towers(ClientLevel level)
+    private static LevelSlabs slabs(ClientLevel level)
     {
-        return LEVELS.computeIfAbsent(level, LevelTowers::new);
+        return LEVELS.computeIfAbsent(level, LevelSlabs::new);
     }
 
     /**
@@ -187,7 +181,11 @@ public final class ClientTowers
 
     private static boolean internalLookupFailed = false;
 
-    /** DH 3.3's {@code ClientLevelWrapper_forge.getWrapper(ClientLevel)} (the plain ClientLevelWrapper is DH's Fabric side) */
+    /**
+     * DH's {@code ClientLevelWrapper_forge.getWrapper(ClientLevel)}: DH's merged Fabric/Forge jar has the Forge side
+     * of its wrappers under a {@code _forge} suffix (the plain ClientLevelWrapper is the Fabric side). Checked
+     * against DH 3.4.1 for 1.19.2.
+     */
     @Nullable
     private static IDhApiLevelWrapper internalClientWrapper(ClientLevel level)
     {
@@ -205,41 +203,36 @@ public final class ClientTowers
         catch (ReflectiveOperationException | RuntimeException | LinkageError e)
         {
             internalLookupFailed = true;
-            FBLodCompat.LOGGER.warn("Couldn't get DH's client level, far towers may not be drawn (DH {})", DhApi.getModVersion(), e);
+            FBLodCompat.LOGGER.warn("Couldn't get DH's client level, far slabs may not be drawn (DH {})", DhApi.getModVersion(), e);
             return null;
         }
     }
 
-    private static void attach(ClientLevel level, LevelTowers towers, IDhApiLevelWrapper wrapper)
+    private static void attach(ClientLevel level, LevelSlabs slabs, IDhApiLevelWrapper wrapper)
     {
         if (wrapper.getRenderRegister() == null)
         {
             return;
         }
-        towers.dhLevel = wrapper;
-        for (TowerStore.Footprint footprint : Set.copyOf(towers.store.footprints()))
+        slabs.dhLevel = wrapper;
+        for (long chunk : Set.copyOf(slabs.store.chunks()))
         {
-            rebuild(level, towers, footprint);
+            rebuild(level, slabs, chunk);
         }
-        for (long chunk : Set.copyOf(towers.slabs.chunks()))
-        {
-            rebuildSlabs(level, towers, chunk);
-        }
-        FBLodCompat.LOGGER.info("Attached to DH level {} ({}), saving towers in {}, drawing {} towers",
+        FBLodCompat.LOGGER.info("Attached to DH level {} ({}), saving slabs in {}, drawing {} chunks of slabs",
                 wrapper.getDimensionName(), wrapper.getWrappedMcObject().getClass().getSimpleName(),
-                towers.saveFolder, towers.groups.size());
+                slabs.saveFolder, slabs.groups.size());
     }
 
     private static void detach(IDhApiLevelWrapper wrapper)
     {
-        for (LevelTowers towers : LEVELS.values())
+        for (LevelSlabs slabs : LEVELS.values())
         {
-            if (towers.dhLevel == wrapper)
+            if (slabs.dhLevel == wrapper)
             {
-                towers.store.saveIfDirty(towers.saveFolder);
-                towers.slabs.saveIfDirty(towers.saveFolder);
-                removeAllGroups(towers);
-                towers.dhLevel = null;
+                slabs.store.saveIfDirty(slabs.saveFolder);
+                removeAllGroups(slabs);
+                slabs.dhLevel = null;
             }
         }
     }
@@ -254,10 +247,10 @@ public final class ClientTowers
     {
         if (event.getLevel() instanceof ClientLevel level && event.getChunk() instanceof LevelChunk chunk)
         {
-            LevelTowers towers = towers(level);
+            LevelSlabs slabs = slabs(level);
             ChunkPos pos = chunk.getPos();
-            towers.loadedChunks.put(pos.toLong(), isFar(level, pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()));
-            scan(level, towers, chunk);
+            slabs.loadedChunks.put(pos.toLong(), isFar(level, pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()));
+            scan(level, slabs, chunk);
         }
     }
 
@@ -272,16 +265,13 @@ public final class ClientTowers
     {
         if (event.getLevel() instanceof ClientLevel level && event.getChunk() instanceof LevelChunk chunk)
         {
-            LevelTowers towers = towers(level);
-            towers.loadedChunks.remove(chunk.getPos().toLong());
-            scan(level, towers, chunk);
+            LevelSlabs slabs = slabs(level);
+            slabs.loadedChunks.remove(chunk.getPos().toLong());
+            scan(level, slabs, chunk);
         }
     }
 
-    /**
-     * Load the stored towers as soon as the level exists: DH starts coloring the far terrain right away, and a
-     * tower it colors before its camo colors are known stays wooden until DH happens to rebuild that area
-     */
+    /** Load the stored slabs as soon as the level exists, so they're ready when DH knows the level */
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event)
     {
@@ -292,7 +282,7 @@ public final class ClientTowers
     {
         if (event.getLevel() instanceof ClientLevel level)
         {
-            towers(level);
+            slabs(level);
         }
     }
 
@@ -308,87 +298,43 @@ public final class ClientTowers
         {
             return;
         }
-        LevelTowers towers = LEVELS.remove(level);
-        if (towers == null)
+        LevelSlabs slabs = LEVELS.remove(level);
+        if (slabs == null)
         {
             return;
         }
         // Chunks still loaded at this point don't get an unload event of their own
-        for (long chunkKey : towers.loadedChunks.keySet())
+        for (long chunkKey : slabs.loadedChunks.keySet())
         {
             if (level.getChunk(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey), ChunkStatus.FULL, false) instanceof LevelChunk chunk)
             {
-                towers.store.scanChunk(level, chunk);
-                if (GENERIC_RENDERING)
-                {
-                    towers.slabs.scanChunk(level, chunk);
-                }
+                slabs.store.scanChunk(level, chunk);
             }
         }
-        towers.store.saveIfDirty(towers.saveFolder);
-        towers.slabs.saveIfDirty(towers.saveFolder);
-        removeAllGroups(towers);
+        slabs.store.saveIfDirty(slabs.saveFolder);
+        removeAllGroups(slabs);
     }
 
-    private static void scan(ClientLevel level, LevelTowers towers, LevelChunk chunk)
+    private static void scan(ClientLevel level, LevelSlabs slabs, LevelChunk chunk)
     {
         try
         {
-            Set<TowerStore.Footprint> changed = towers.store.scanChunk(level, chunk);
-            if (!changed.isEmpty() && towers.dhLevel == null)
+            if (slabs.store.scanChunk(level, chunk))
             {
-                FBLodCompat.LOGGER.debug("Tower blocks changed in chunk {}, waiting for DH to know the level", chunk.getPos());
-            }
-            for (TowerStore.Footprint footprint : changed)
-            {
-                rebuild(level, towers, footprint);
-            }
-            if (GENERIC_RENDERING && towers.slabs.scanChunk(level, chunk))
-            {
-                rebuildSlabs(level, towers, chunk.getPos().toLong());
+                rebuild(level, slabs, chunk.getPos().toLong());
             }
         }
         catch (RuntimeException e)
         {
-            FBLodCompat.LOGGER.warn("Couldn't scan chunk {} for lattice towers", chunk.getPos(), e);
+            FBLodCompat.LOGGER.warn("Couldn't scan chunk {} for slabs and panels", chunk.getPos(), e);
         }
     }
 
-    /** Replaces a tower's box group with one built from what's stored now */
-    private static void rebuild(ClientLevel level, LevelTowers towers, TowerStore.Footprint footprint)
+    /** Replaces a chunk's box groups with ones built from what's stored now */
+    private static void rebuild(ClientLevel level, LevelSlabs slabs, long chunk)
     {
-        IDhApiCustomRenderRegister register = register(towers);
-        IDhApiRenderableBoxGroup old = towers.groups.remove(footprint);
-        if (register == null)
-        {
-            return;
-        }
-        if (old != null)
-        {
-            register.remove(old.getId());
-        }
-        IDhApiCustomRenderObjectFactory factory = DhApi.Delayed.customRenderObjectFactory;
-        List<DhApiRenderableBox> boxes = TowerFrame.build(footprint, towers.store.levels(footprint), towers.store::entryAt);
-        if (factory == null || boxes.isEmpty())
-        {
-            return;
-        }
-        String id = String.format(Locale.ROOT, "%s:tower_%d_%d_%d", FBLodCompat.MOD_ID, footprint.originX(), footprint.originZ(), footprint.size());
-        IDhApiRenderableBoxGroup group = factory.createAbsolutePositionedGroup(id, boxes);
-        group.setPreRenderFunc(DEPTH_WRITES_ON);
-        group.setActive(isFar(level, footprint));
-        register.add(group);
-        towers.groups.put(footprint, group);
-        FBLodCompat.LOGGER.info("Tower at {} {} ({}x{}): {} levels, {} boxes, {}", footprint.originX(), footprint.originZ(),
-                footprint.size(), footprint.size(), towers.store.levels(footprint).size(), boxes.size(),
-                group.isActive() ? "drawn by DH" : "near, real blocks drawn");
-    }
-
-    /** Replaces a chunk's slab box group with one built from what's stored now */
-    private static void rebuildSlabs(ClientLevel level, LevelTowers towers, long chunk)
-    {
-        IDhApiCustomRenderRegister register = register(towers);
-        List<IDhApiRenderableBoxGroup> old = towers.slabGroups.remove(chunk);
+        IDhApiCustomRenderRegister register = register(slabs);
+        List<IDhApiRenderableBoxGroup> old = slabs.groups.remove(chunk);
         if (register == null)
         {
             return;
@@ -398,7 +344,7 @@ public final class ClientTowers
             old.forEach(group -> register.remove(group.getId()));
         }
         IDhApiCustomRenderObjectFactory factory = DhApi.Delayed.customRenderObjectFactory;
-        List<DhApiRenderableBox> boxes = SlabBoxes.build(towers.slabs.slabs(chunk));
+        List<DhApiRenderableBox> boxes = SlabBoxes.build(slabs.store.slabs(chunk));
         if (factory == null || boxes.isEmpty())
         {
             return;
@@ -440,7 +386,7 @@ public final class ClientTowers
             group.setActive(far);
             register.add(group);
         }
-        towers.slabGroups.put(chunk, groups);
+        slabs.groups.put(chunk, groups);
     }
 
     /**
@@ -448,9 +394,9 @@ public final class ClientTowers
      * unloads its level before Minecraft does, and the register is gone by then)
      */
     @Nullable
-    private static IDhApiCustomRenderRegister register(LevelTowers towers)
+    private static IDhApiCustomRenderRegister register(LevelSlabs slabs)
     {
-        IDhApiLevelWrapper dhLevel = towers.dhLevel;
+        IDhApiLevelWrapper dhLevel = slabs.dhLevel;
         if (dhLevel == null)
         {
             return null;
@@ -465,18 +411,14 @@ public final class ClientTowers
         }
     }
 
-    private static void removeAllGroups(LevelTowers towers)
+    private static void removeAllGroups(LevelSlabs slabs)
     {
-        IDhApiCustomRenderRegister register = register(towers);
+        IDhApiCustomRenderRegister register = register(slabs);
         if (register != null)
         {
             try
             {
-                for (IDhApiRenderableBoxGroup group : towers.groups.values())
-                {
-                    register.remove(group.getId());
-                }
-                for (List<IDhApiRenderableBoxGroup> groups : towers.slabGroups.values())
+                for (List<IDhApiRenderableBoxGroup> groups : slabs.groups.values())
                 {
                     groups.forEach(group -> register.remove(group.getId()));
                 }
@@ -486,17 +428,16 @@ public final class ClientTowers
                 FBLodCompat.LOGGER.debug("DH's box register went away while removing boxes", e);
             }
         }
-        towers.groups.clear();
-        towers.slabGroups.clear();
+        slabs.groups.clear();
     }
 
     /**
-     * Every tick: a loaded chunk that just crossed the handoff gets rescanned, so its towers and slabs are current
-     * at the moment their boxes take over (newly built ones included); then every box group is switched on or off
+     * Every tick: a loaded chunk that just crossed the handoff gets rescanned, so its slabs are current at the
+     * moment their boxes take over (newly built ones included); then every box group is switched on or off
      */
-    private static void updateHandoff(ClientLevel level, LevelTowers towers)
+    private static void updateHandoff(ClientLevel level, LevelSlabs slabs)
     {
-        for (Map.Entry<Long, Boolean> entry : towers.loadedChunks.entrySet())
+        for (Map.Entry<Long, Boolean> entry : slabs.loadedChunks.entrySet())
         {
             long key = entry.getKey();
             int minX = ChunkPos.getX(key) << 4;
@@ -505,11 +446,11 @@ public final class ClientTowers
             if (far && !entry.getValue() &&
                 level.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.FULL, false) instanceof LevelChunk chunk)
             {
-                scan(level, towers, chunk);
+                scan(level, slabs, chunk);
             }
             entry.setValue(far);
         }
-        towers.slabGroups.forEach((chunk, groups) ->
+        slabs.groups.forEach((chunk, groups) ->
         {
             int minX = ChunkPos.getX(chunk) << 4;
             int minZ = ChunkPos.getZ(chunk) << 4;
@@ -520,14 +461,6 @@ public final class ClientTowers
                 {
                     group.setActive(far);
                 }
-            }
-        });
-        towers.groups.forEach((footprint, group) ->
-        {
-            boolean far = isFar(level, footprint);
-            if (group.isActive() != far)
-            {
-                group.setActive(far);
             }
         });
     }
@@ -545,28 +478,27 @@ public final class ClientTowers
             return;
         }
         ticks++;
-        if (GENERIC_RENDERING && ticks % ATTACH_INTERVAL_TICKS == 0)
+        if (ticks % ATTACH_INTERVAL_TICKS == 0)
         {
-            LEVELS.forEach((level, towers) ->
+            LEVELS.forEach((level, slabs) ->
             {
-                if (towers.dhLevel == null)
+                if (slabs.dhLevel == null)
                 {
                     IDhApiLevelWrapper wrapper = findDhLevel(level);
                     if (wrapper != null)
                     {
-                        attach(level, towers, wrapper);
+                        attach(level, slabs, wrapper);
                     }
                 }
             });
         }
         fadeStart = DhFade.fadeStart();
-        LEVELS.forEach(ClientTowers::updateHandoff);
+        LEVELS.forEach(ClientSlabs::updateHandoff);
         if (ticks % SAVE_INTERVAL_TICKS == 0)
         {
-            for (LevelTowers towers : LEVELS.values())
+            for (LevelSlabs slabs : LEVELS.values())
             {
-                towers.store.saveIfDirty(towers.saveFolder);
-                towers.slabs.saveIfDirty(towers.saveFolder);
+                slabs.store.saveIfDirty(slabs.saveFolder);
             }
         }
     }
@@ -606,12 +538,6 @@ public final class ClientTowers
         return false;
     }
 
-    private static boolean isFar(ClientLevel level, TowerStore.Footprint footprint)
-    {
-        return isFar(level, footprint.originX(), footprint.originZ(),
-                footprint.originX() + footprint.size() - 1, footprint.originZ() + footprint.size() - 1);
-    }
-
     /** The mod must never take the game down: errors in its event handlers are logged once per handler */
     private static final Set<String> FAILED_HANDLERS = ConcurrentHashMap.newKeySet();
 
@@ -625,10 +551,10 @@ public final class ClientTowers
         {
             if (FAILED_HANDLERS.add(handler))
             {
-                FBLodCompat.LOGGER.error("Far towers and slabs: {} failed, the game continues (logged once)", handler, e);
+                FBLodCompat.LOGGER.error("Far slabs: {} failed, the game continues (logged once)", handler, e);
             }
         }
     }
 
-    private ClientTowers() { }
+    private ClientSlabs() { }
 }

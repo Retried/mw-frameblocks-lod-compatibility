@@ -13,7 +13,9 @@ pluginManagement {
 }
 
 plugins {
-    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.9.0'
+    // 1.0.0 or newer: older versions break on Gradle 9 as soon as a JDK has to be downloaded (ModDevGradle wants
+    // Java 21 for its own tooling, the mod itself is built for Java 17)
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
 rootProject.name = 'fb-lod-compat'

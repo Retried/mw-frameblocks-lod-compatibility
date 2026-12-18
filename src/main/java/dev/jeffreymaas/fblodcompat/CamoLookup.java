@@ -12,7 +12,7 @@ import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 import xfacthd.framedblocks.api.block.FramedBlockEntity;
-import xfacthd.framedblocks.api.camo.CamoContainer;
+import xfacthd.framedblocks.api.data.CamoContainer;
 import xfacthd.framedblocks.common.blockentity.FramedDoubleBlockEntity;
 
 import java.util.Map;
@@ -36,34 +36,20 @@ final class CamoLookup
     private static final long SNAPSHOT_MAX_AGE_MS = 2000L;
     private static final long GAME_THREAD_TIMEOUT_MS = 2000L;
 
-    /** A framed block's camos, null where bare. For a double block {@code two} is its second camo. */
-    record Camos(@Nullable BlockState one, @Nullable BlockState two)
-    {
-        /** The first camo, or for a double block whose first half is bare, the second */
-        @Nullable
-        BlockState first()
-        {
-            return one != null ? one : two;
-        }
-    }
-
-    /** What a snapshot knows about one chunk */
-    private record ChunkData(Long2ObjectOpenHashMap<Camos> camos) { }
+    /**
+     * What a snapshot knows about one chunk: per framed block, its first camo, or for a double block whose first
+     * half is bare, its second
+     */
+    private record ChunkData(Long2ObjectOpenHashMap<BlockState> camos) { }
 
     /** {@code data} is null for a chunk that was never readable */
     private record Snapshot(long takenAt, @Nullable ChunkData data) { }
 
     private static final Map<Level, Map<Long, Snapshot>> SNAPSHOTS = new WeakHashMap<>();
 
+    /** @return The camo DH should draw for the framed block at {@code pos}, or null if it's bare or unknown */
     @Nullable
     static BlockState getCamo(Level level, BlockPos pos)
-    {
-        Camos camos = getCamos(level, pos);
-        return camos == null ? null : camos.first();
-    }
-
-    @Nullable
-    static Camos getCamos(Level level, BlockPos pos)
     {
         ChunkData data = chunkData(level, pos);
         return data == null ? null : data.camos().get(pos.asLong());
@@ -125,29 +111,31 @@ final class CamoLookup
         {
             return null;
         }
-        Long2ObjectOpenHashMap<Camos> camos = new Long2ObjectOpenHashMap<>();
+        Long2ObjectOpenHashMap<BlockState> camos = new Long2ObjectOpenHashMap<>();
         for (BlockEntity be : chunk.getBlockEntities().values())
         {
             if (be instanceof FramedBlockEntity framed)
             {
-                Camos found = camosOf(framed);
-                if (found.first() != null)
+                BlockState camo = camoOf(framed);
+                if (camo != null)
                 {
-                    camos.put(be.getBlockPos().asLong(), found);
+                    camos.put(be.getBlockPos().asLong(), camo);
                 }
             }
         }
         return new ChunkData(camos);
     }
 
-    private static Camos camosOf(FramedBlockEntity be)
+    /** The first camo, or for a double block whose first half is bare, the second */
+    @Nullable
+    private static BlockState camoOf(FramedBlockEntity be)
     {
-        CamoContainer one = be.getCamo();
-        CamoContainer two = be instanceof FramedDoubleBlockEntity doubleBe ? doubleBe.getCamoTwo() : null;
-        return new Camos(
-                one.isEmpty() ? null : one.getState(),
-                two == null || two.isEmpty() ? null : two.getState()
-        );
+        CamoContainer camo = be.getCamo();
+        if (camo.isEmpty() && be instanceof FramedDoubleBlockEntity doubleBe)
+        {
+            camo = doubleBe.getCamoTwo();
+        }
+        return camo.isEmpty() ? null : camo.getState();
     }
 
     private CamoLookup() { }

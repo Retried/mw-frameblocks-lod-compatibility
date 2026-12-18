@@ -15,7 +15,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.jetbrains.annotations.Nullable;
 import xfacthd.framedblocks.api.block.FramedBlockEntity;
-import xfacthd.framedblocks.api.camo.CamoContainer;
+import xfacthd.framedblocks.api.data.CamoContainer;
 import xfacthd.framedblocks.common.blockentity.FramedDoubleBlockEntity;
 
 import java.io.File;
@@ -28,7 +28,8 @@ import java.util.Set;
 
 /**
  * Every slab, panel or board (see {@link SlabLod}) the player has seen in one level, per chunk, as its shape's boxes
- * with their colors (a two-camo block as its two parts in their own camo's color), so they can be drawn far away where their chunks aren't loaded. Saved next to the tower list.
+ * with their colors (a two-camo block as its two parts in their own camo's color), so they can be drawn far away where their chunks aren't loaded. Saved in
+ * {@code <game dir>/fblodcompat/<world or server>/<dimension>/}.
  * Game thread only.
  */
 final class SlabStore

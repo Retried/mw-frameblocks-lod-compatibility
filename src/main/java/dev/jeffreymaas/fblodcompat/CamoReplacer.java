@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Called by DH (on its worker threads) for every block of a chunk it turns into LOD data. For a framed block, the
- * block DH stores is replaced by the camo block, so the far terrain gets the camo's color and opacity. Lattice
- * towers get special treatment, see {@link TowerLod}; so do slabs and panels, see {@link SlabLod}.
+ * block DH stores is replaced by the camo block, so the far terrain gets the camo's color and opacity. Slabs,
+ * panels and other partial blocks get special treatment, see {@link SlabLod}.
  */
 final class CamoReplacer extends DhApiChunkProcessingEvent
 {
@@ -46,24 +46,14 @@ final class CamoReplacer extends DhApiChunkProcessingEvent
                 return;
             }
 
-            if (TowerLod.GENERIC_RENDERING && SlabLod.isPartial(state))
+            if (SlabLod.GENERIC_RENDERING && SlabLod.isPartial(state))
             {
-                // The client draws slabs and panels as boxes of their real shape (client.ClientTowers), DH's terrain only knows cubes
+                // The client draws slabs and panels as boxes of their real shape (client.ClientSlabs), DH's terrain only knows cubes
                 param.setBlockOverride(factory.getAirBlockStateWrapper());
                 return;
             }
             if (!(state.getBlock() instanceof IFramedBlock))
             {
-                return;
-            }
-
-            TowerBlocks.Placement tower = TowerBlocks.placement(state);
-            if (tower != null)
-            {
-                BlockState lod = TowerLod.lodBlock(level, pos, tower);
-                param.setBlockOverride(lod.isAir()
-                        ? factory.getAirBlockStateWrapper()
-                        : factory.getBlockStateWrapper(new Object[] { lod }, param.levelWrapper));
                 return;
             }
 

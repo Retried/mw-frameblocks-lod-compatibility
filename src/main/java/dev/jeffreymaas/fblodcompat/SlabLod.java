@@ -13,19 +13,23 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 import xfacthd.framedblocks.api.block.IFramedBlock;
-import xfacthd.framedblocks.common.block.IFramedDoubleBlock;
+import xfacthd.framedblocks.common.block.AbstractFramedDoubleBlock;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Slabs, panels and every other partial framed block in DH's far terrain. DH only knows whole blocks, so they would be full cubes.
  * Where DH can draw extra objects, they are left out of the terrain (air) and the client draws their real shape as
- * boxes (client.ClientTowers); on macOS DH can't, so there they stay as DH draws them.
+ * boxes (client.ClientSlabs); on macOS DH can't, so there they stay as DH draws them.
  */
 public final class SlabLod
 {
+    /** DH skips all extra-object rendering (its "generic rendering") on macOS */
+    public static final boolean GENERIC_RENDERING = !System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+
     private static final Map<BlockState, Boolean> PARTIAL = new ConcurrentHashMap<>();
     private static final Map<BlockState, int[]> BOXES = new ConcurrentHashMap<>();
     /** Per two-camo block state: the boxes of its first and second part, or NO_PARTS if it can't be split */
@@ -34,8 +38,8 @@ public final class SlabLod
 
     /**
      * Vanilla half slabs, every framed block (FramedBlocks and addons) whose shape isn't a full cube (slabs,
-     * panels, their centered, checkered, divided and sliced variants, slopes, boards, wheels and so on), and full
-     * framed cubes made of two differently shaped parts
+     * panels, their centered and divided variants, slopes, boards, stairs and so on), and full framed cubes made
+     * of two differently shaped parts
      */
     public static boolean isPartial(BlockState state)
     {
@@ -59,8 +63,8 @@ public final class SlabLod
             {
                 return false;
             }
-            // Full cubes too when they're made of two differently shaped parts (porthole and inset blocks, double
-            // slabs and panels): DH's terrain could only show one of their camos
+            // Full cubes too when they're made of two differently shaped parts (double slabs and panels, divided
+            // blocks, double stairs): DH's terrain could only show one of their camos
             return !Block.isShapeFullBlock(shape) || partBoxes(state) != null;
         }
         catch (RuntimeException e)
@@ -73,11 +77,14 @@ public final class SlabLod
      * For a framed double block (two camos): the boxes of its two parts, {@code [first camo, second camo]}, each
      * part's shape cut to the block's own outline. Null for other blocks, and for double blocks whose parts both
      * cover the whole block (their halves aren't separate shapes): those keep one color.
+     * <p>
+     * FramedBlocks 6 (1.19.2) keeps the two part states of every double block state in one table, filled at
+     * startup; any other state is refused with an exception, which is cached here as "no parts".
      */
     @Nullable
     public static int[][] partBoxes(BlockState state)
     {
-        if (!(state.getBlock() instanceof IFramedDoubleBlock doubleBlock))
+        if (!(state.getBlock() instanceof IFramedBlock))
         {
             return null;
         }
@@ -86,7 +93,7 @@ public final class SlabLod
             try
             {
                 VoxelShape outline = s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-                Tuple<BlockState, BlockState> pair = doubleBlock.getBlockPair(s);
+                Tuple<BlockState, BlockState> pair = AbstractFramedDoubleBlock.getStatePair(s);
                 VoxelShape one = Shapes.join(outline, pair.getA().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO), BooleanOp.AND);
                 VoxelShape two = Shapes.join(outline, pair.getB().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO), BooleanOp.AND);
                 boolean oneIsAll = !Shapes.joinIsNotEmpty(outline, one, BooleanOp.ONLY_FIRST);

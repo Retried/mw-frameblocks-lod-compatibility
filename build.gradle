@@ -7,7 +7,7 @@ version = mod_version
 group = mod_group
 
 base {
-    archivesName = 'fb-lod-compat'
+    archivesName = "fb-lod-compat-${minecraft_version}"
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
@@ -47,11 +47,8 @@ dependencies {
     modCompileOnly "maven.modrinth:framedblocks:${framedblocks_version}"
 
     // Only DH's API package is used, which has no Minecraft types, so the jar needs no remapping. There is no dev
-    // run: DH (like much of the modpack) can't run in the dev environment, test in the CurseForge test profile.
+    // run: DH (like much of the modpack) can't run in the dev environment, test in a copy of the modpack instead.
     compileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
-
-    // Optional: framed blocks on JourneyMap's map get their camo's top color. Only JourneyMap's own classes are used.
-    compileOnly "maven.modrinth:journeymap:${journeymap_version}"
 
     compileOnly 'org.jetbrains:annotations:26.0.1'
 }
